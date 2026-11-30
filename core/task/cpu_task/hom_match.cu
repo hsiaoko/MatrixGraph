@@ -53,6 +53,15 @@ HomMatchIndex::HomMatchIndex(const GARGraphArrays& g, int num_relations)
   for (auto& arr : pairs_) std::sort(arr.begin(), arr.end());
 }
 
+HomMatchIndex::HomMatchIndex(
+    const std::vector<std::vector<std::uint64_t>>& pairs,
+    const std::vector<std::unordered_set<std::uint64_t>>& sets,
+    int num_relations)
+    : num_relations_(num_relations),
+      num_slots_(2 * num_relations),
+      ext_pairs_(&pairs),
+      ext_sets_(&sets) {}
+
 std::uint64_t HomMatcher::Enumerate(
     const HomMatchIndex& idx, const GARPatternArrays& p,
     std::uint64_t match_cap, std::vector<std::uint32_t>* out, bool* capped,

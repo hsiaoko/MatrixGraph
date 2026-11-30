@@ -41,14 +41,25 @@ class HomMatchIndex {
  public:
   HomMatchIndex(const GARGraphArrays& g, int num_relations);
 
+  // Reference precomputed per-slot sorted pairs and hash sets (e.g. the host
+  // graph's already-materialized base adjacency) without copying or rebuilding.
+  // `pairs` must be sorted ascending per slot and cover all 2*num_relations
+  // slots (forward + mirrored inverse). The referenced arrays must outlive this
+  // index.
+  HomMatchIndex(const std::vector<std::vector<std::uint64_t>>& pairs,
+                const std::vector<std::unordered_set<std::uint64_t>>& sets,
+                int num_relations);
+
   int num_relations() const { return num_relations_; }
   int num_slots() const { return num_slots_; }
 
   const std::vector<std::uint64_t>& RelationPairs(int slot) const {
-    return pairs_[static_cast<std::size_t>(slot)];
+    const auto& p = ext_pairs_ != nullptr ? *ext_pairs_ : pairs_;
+    return p[static_cast<std::size_t>(slot)];
   }
   const std::unordered_set<std::uint64_t>& RelationPairSet(int slot) const {
-    return sets_[static_cast<std::size_t>(slot)];
+    const auto& s = ext_sets_ != nullptr ? *ext_sets_ : sets_;
+    return s[static_cast<std::size_t>(slot)];
   }
 
  private:
@@ -56,6 +67,8 @@ class HomMatchIndex {
   int num_slots_ = 0;
   std::vector<std::vector<std::uint64_t>> pairs_;
   std::vector<std::unordered_set<std::uint64_t>> sets_;
+  const std::vector<std::vector<std::uint64_t>>* ext_pairs_ = nullptr;
+  const std::vector<std::unordered_set<std::uint64_t>>* ext_sets_ = nullptr;
 };
 
 // HomMatcher: enumerates homomorphism embeddings (distinct pattern vertices
