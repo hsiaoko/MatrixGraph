@@ -4,6 +4,10 @@
 
 #include <cuda_runtime.h>
 
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
+
 namespace sics {
 namespace matrixgraph {
 namespace core {
@@ -14,6 +18,28 @@ using sics::matrixgraph::core::common::kBlockDim;
 using sics::matrixgraph::core::common::kGridDim;
 
 namespace {
+
+int PositiveLaunchEnv(const char* name, int fallback, int maximum) {
+  const char* text = std::getenv(name);
+  if (text == nullptr) return fallback;
+  const int value = std::atoi(text);
+  if (value <= 0 || value > maximum) {
+    throw std::runtime_error(std::string("invalid ") + name + ": " + text);
+  }
+  return value;
+}
+
+int DeduceGridDim() {
+  static const int value = PositiveLaunchEnv(
+      "GAR_DEDUCE_GRID_DIM", static_cast<int>(kGridDim), 1 << 20);
+  return value;
+}
+
+int DeduceBlockDim() {
+  static const int value = PositiveLaunchEnv(
+      "GAR_DEDUCE_BLOCK_DIM", static_cast<int>(kBlockDim), 1024);
+  return value;
+}
 
 // Candidate test for one graph edge against one pattern edge: edge label
 // plus endpoint vertex labels (-1 = wildcard). No degree/neighborhood
@@ -128,7 +154,7 @@ __global__ void GARDeduceInitEmbeddingsKernel(const uint64_t* fwd_keys,
 //   both endpoints bound  -> existence check, emit at most one row;
 //   src bound only        -> scan the fwd segment with src == au;
 //   dst bound only        -> scan the bwd segment with dst == av;
-//   neither bound         -> full scan (BFS join order prevents this).
+//   neither bound         -> full scan for a disconnected component.
 __global__ void GARDeduceExpandEmbeddingsKernel(const int32_t* curr, int n_curr,
                                                 int n_nodes, int p_u, int p_v,
                                                 const uint64_t* fwd_keys,
@@ -306,20 +332,20 @@ __global__ void GARDeduceEvalEmitKernel(GARDeduceEvalParams params) {
 }  // namespace
 
 void LaunchGARDeduceCountCandidates(const GARDeduceFilterParams& params) {
-  GARDeduceCountCandidatesKernel<<<kGridDim, kBlockDim>>>(params);
+  GARDeduceCountCandidatesKernel<<<DeduceGridDim(), DeduceBlockDim()>>>(params);
   CUDA_CHECK(cudaGetLastError());
 }
 
 void LaunchGARDeduceFillCandidates(const GARDeduceFilterParams& params,
                                    int* cursors) {
-  GARDeduceFillCandidatesKernel<<<kGridDim, kBlockDim>>>(params, cursors);
+  GARDeduceFillCandidatesKernel<<<DeduceGridDim(), DeduceBlockDim()>>>(params, cursors);
   CUDA_CHECK(cudaGetLastError());
 }
 
 void LaunchGARDeducePackCandidates(const uint32_t* cand_src,
                                    const uint32_t* cand_dst, int n_cand,
                                    uint64_t* fwd_keys, uint64_t* bwd_keys) {
-  GARDeducePackCandidatesKernel<<<kGridDim, kBlockDim>>>(
+  GARDeducePackCandidatesKernel<<<DeduceGridDim(), DeduceBlockDim()>>>(
       cand_src, cand_dst, n_cand, fwd_keys, bwd_keys);
   CUDA_CHECK(cudaGetLastError());
 }
@@ -327,7 +353,7 @@ void LaunchGARDeducePackCandidates(const uint32_t* cand_src,
 void LaunchGARDeduceInitEmbeddings(const uint64_t* fwd_keys, int n_cand,
                                    int p_u, int p_v, int n_nodes,
                                    int32_t* out_emb, int* out_count, int cap) {
-  GARDeduceInitEmbeddingsKernel<<<kGridDim, kBlockDim>>>(
+  GARDeduceInitEmbeddingsKernel<<<DeduceGridDim(), DeduceBlockDim()>>>(
       fwd_keys, n_cand, p_u, p_v, n_nodes, out_emb, out_count, cap);
   CUDA_CHECK(cudaGetLastError());
 }
@@ -337,14 +363,14 @@ void LaunchGARDeduceExpandEmbeddings(const int32_t* curr, int n_curr,
                                      const uint64_t* fwd_keys,
                                      const uint64_t* bwd_keys, int n_cand,
                                      int32_t* next, int* next_count, int cap) {
-  GARDeduceExpandEmbeddingsKernel<<<kGridDim, kBlockDim>>>(
+  GARDeduceExpandEmbeddingsKernel<<<DeduceGridDim(), DeduceBlockDim()>>>(
       curr, n_curr, n_nodes, p_u, p_v, fwd_keys, bwd_keys, n_cand, next,
       next_count, cap);
   CUDA_CHECK(cudaGetLastError());
 }
 
 void LaunchGARDeduceEvalEmit(const GARDeduceEvalParams& params) {
-  GARDeduceEvalEmitKernel<<<kGridDim, kBlockDim>>>(params);
+  GARDeduceEvalEmitKernel<<<DeduceGridDim(), DeduceBlockDim()>>>(params);
   CUDA_CHECK(cudaGetLastError());
 }
 

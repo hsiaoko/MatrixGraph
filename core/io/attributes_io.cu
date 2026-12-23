@@ -112,11 +112,11 @@ void AttributesIO::Write(const std::string& dir, uint32_t entity_id,
       // Flatten StringView elements into a byte blob plus element offsets.
       const auto n_elems = is_string ? a.n_rows : a.n_elements;
       const auto* views = static_cast<const StringView*>(a.data);
-      std::vector<uint32_t> elem_off(n_elems + 1, 0);
+      std::vector<uint64_t> elem_off(n_elems + 1, 0);
       uint64_t blob_bytes = 0;
       for (uint32_t i = 0; i < n_elems; ++i) {
         blob_bytes += views[i].len;
-        elem_off[i + 1] = static_cast<uint32_t>(blob_bytes);
+        elem_off[i + 1] = blob_bytes;
       }
       auto blob = std::make_unique<char[]>(blob_bytes > 0 ? blob_bytes : 1);
       uint64_t pos = 0;
@@ -126,9 +126,10 @@ void AttributesIO::Write(const std::string& dir, uint32_t entity_id,
           pos += views[i].len;
         }
       }
+      m["string_offset_width"] = 8;
       WriteBuffer(base + ".bin", blob.get(), blob_bytes);
       WriteBuffer(base + ".elem_offsets.bin", elem_off.data(),
-                  sizeof(uint32_t) * (n_elems + 1));
+                  sizeof(uint64_t) * (n_elems + 1));
     } else {
       const uint64_t bytes =
           static_cast<uint64_t>(a.n_elements) *
@@ -199,12 +200,25 @@ void AttributesIO::Read(const std::string& dir, Storage* storage) {
     const bool is_string = cm.type == ValueType::kString;
     const bool is_strlist = cm.type == ValueType::kStringList;
     if (is_string || is_strlist) {
-      storage->blobs.push_back(ReadBuffer(
-          base + ".elem_offsets.bin", sizeof(uint32_t) * (cm.n_elements + 1)));
-      const auto* elem_off =
-          reinterpret_cast<const uint32_t*>(storage->blobs.back().get());
-      storage->blobs.push_back(
-          ReadBuffer(base + ".bin", elem_off[cm.n_elements]));
+      const uint32_t offset_width = m["string_offset_width"]
+                                        ? m["string_offset_width"].as<uint32_t>()
+                                        : sizeof(uint32_t);
+      if (offset_width != sizeof(uint32_t) &&
+          offset_width != sizeof(uint64_t)) {
+        throw std::runtime_error("AttributesIO: invalid string offset width");
+      }
+      std::vector<uint64_t> elem_off(cm.n_elements + 1, 0);
+      if (offset_width == sizeof(uint64_t)) {
+        auto bytes = ReadBuffer(base + ".elem_offsets.bin",
+                                sizeof(uint64_t) * (cm.n_elements + 1));
+        std::memcpy(elem_off.data(), bytes.get(), elem_off.size() * sizeof(uint64_t));
+      } else {
+        auto bytes = ReadBuffer(base + ".elem_offsets.bin",
+                                sizeof(uint32_t) * (cm.n_elements + 1));
+        const auto* offsets = reinterpret_cast<const uint32_t*>(bytes.get());
+        for (uint32_t i = 0; i <= cm.n_elements; ++i) elem_off[i] = offsets[i];
+      }
+      storage->blobs.push_back(ReadBuffer(base + ".bin", elem_off.back()));
       const char* blob =
           reinterpret_cast<const char*>(storage->blobs.back().get());
       // Rebuild the StringView array.

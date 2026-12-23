@@ -151,9 +151,9 @@ int GARDeduce::Run(const GARPatternArrays& p, const GARPredicate* preds,
     CUDA_CHECK(cudaDeviceSynchronize());
   }
 
-  // ---- join order: init from the edge with the fewest candidates, then
-  // BFS over shared pattern nodes so every expansion edge touches the
-  // bound set (no cartesian blow-up) ----
+  // ---- join order: start with the smallest candidate edge, prefer
+  // connected expansions, and start a new component with the smallest
+  // remaining edge when the pattern is disconnected. ----
   int e0 = 0;
   for (int pe = 1; pe < p.n_edges; ++pe) {
     if (h_counts[static_cast<size_t>(pe)] < h_counts[static_cast<size_t>(e0)]) {
@@ -181,8 +181,22 @@ int GARDeduce::Run(const GARPatternArrays& p, const GARPredicate* preds,
       }
     }
     if (!progressed) {
-      status_ = 3;  // disconnected pattern
-      return status_;
+      int next = -1;
+      for (int pe = 0; pe < p.n_edges; ++pe) {
+        if (used[static_cast<size_t>(pe)]) continue;
+        if (next < 0 || h_counts[static_cast<size_t>(pe)] <
+                            h_counts[static_cast<size_t>(next)]) {
+          next = pe;
+        }
+      }
+      if (next < 0) {
+        status_ = 3;
+        return status_;
+      }
+      order.push_back(next);
+      used[static_cast<size_t>(next)] = 1;
+      bound[p.edge_src[next]] = 1;
+      bound[p.edge_dst[next]] = 1;
     }
   }
   if (h_counts[static_cast<size_t>(order.front())] == 0) return 0;
